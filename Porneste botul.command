@@ -14,9 +14,24 @@ if [ "$SRC" != "$DEST" ]; then
   mkdir -p "$DEST"
   EXCL=""
   [ -d "$DEST/data" ] && EXCL="--exclude /data"   # păstrează baza de date și sesiunea nic din ~/DomainBot
-  rsync -a --exclude '.venv' --exclude '.venv-vechi-*' --exclude '__pycache__' $EXCL "$SRC/" "$DEST/"
+  rsync -a --exclude '.venv' --exclude '.venv-vechi-*' --exclude '__pycache__' --exclude '.env' --exclude '.DS_Store' $EXCL "$SRC/" "$DEST/"
+  # Prima dată păstrăm .env-ul deja completat în folderul din care s-a dat dublu-click.
+  if [ -f "$SRC/.env" ] && [ ! -f "$DEST/.env" ]; then cp "$SRC/.env" "$DEST/.env"; fi
 fi
 cd "$DEST"
+
+# .env: dacă lipsește sau nu are token, îl deschidem ca să fie completat o singură dată.
+if [ ! -f .env ]; then cp .env.example .env; fi
+if ! grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env; then
+  echo "📝 Completează în .env: TELEGRAM_BOT_TOKEN, ALLOWED_USER_IDS, NIC_EMAIL, NIC_PASSWORD."
+  echo "   (CLAIM_ENABLED=true ca să pornească browserul și să rezerve automat.)"
+  open -e .env
+  while :; do
+    read -p "Apasă Enter după ce ai salvat .env... " _
+    grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env && break
+    echo "TELEGRAM_BOT_TOKEN încă e gol — salvează fișierul și apasă Enter din nou."
+  done
+fi
 
 # Sesiune nic.md nouă (la cerere): șterge profilul Chromium vechi după ce serviciul e oprit
 if [ -f .reset-nic-profile ]; then

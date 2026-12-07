@@ -44,6 +44,9 @@ RESERVE_TEXT = "Rezervare Domeniu"
 ACCEPT_IDS = ("accept_terms", "accept_terms2", "accept_protect_data")
 NAV_TIMEOUT = 30_000
 
+# What a .md registered by this bot points at unless NIC_NAMESERVERS overrides it.
+DEFAULT_NAMESERVERS = ("ns.ihostmd.net", "ns.ihostmd.com")
+
 # The reservation wizard is a single page of tabbed steps, switched by the
 # stepper links at the top. Their running order is registrant, billing,
 # technical, nameservers -- note the DOM ids are NOT in that visual order.
@@ -459,20 +462,31 @@ class ClaimWorker:
             log.info("claim: couldn't open wizard step %s", anchor)
 
     async def _fill_nameservers(self, page: Page) -> None:
-        """Step 4: put our nameservers (NIC_NAMESERVERS, comma-separated) into ns1..ns4."""
+        """Step 4: put our nameservers (NIC_NAMESERVERS, comma-separated) into ns1..ns4.
+
+        Falls back to DEFAULT_NAMESERVERS (ns.ihostmd.net / ns.ihostmd.com) so the
+        bot still registers a working domain when the .env leaves it empty.
+        """
         raw = os.environ.get("NIC_NAMESERVERS", "")
         hosts = [h.strip() for h in raw.replace(" ", ",").split(",") if h.strip()][:4]
+        if not hosts:
+            hosts = list(DEFAULT_NAMESERVERS)
         for i, host in enumerate(hosts, start=1):
-            field = page.locator(f'[name="ns{i}_host"]').first
+            field = page.locator(
+                f'[name="ns{i}_host"], [name="ns{i}"], '
+                f'[name="nameserver{i}"], input[id="ns{i}_host"]'
+            ).first
             try:
                 if await field.count():
                     await field.fill(host, timeout=3_000)
+                    await field.dispatch_event("input")
                     await field.dispatch_event("change")
+                else:
+                    log.info("claim: no nameserver field ns%d on the page", i)
             except PWError:
                 log.info("claim: couldn't fill ns%d_host", i)
-        if hosts:
-            log.info("claim: nameservers set: %s", ", ".join(hosts))
-            await page.wait_for_timeout(300)
+        log.info("claim: nameservers set: %s", ", ".join(hosts))
+        await page.wait_for_timeout(300)
 
     async def _import(self, page: Page, selector: str) -> None:
         btn = page.locator(selector).first

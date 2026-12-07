@@ -10,6 +10,24 @@ The reservation itself (auto-login + auto-reserve) drives a real Chromium via
 Playwright and handles the site's reCAPTCHA automatically — see
 [Fully automatic login + reserve](#fully-automatic-login--reserve).
 
+## Quick start (Mac, two double-clicks)
+
+1. Double-click **`Porneste botul.command`**. The first time it copies the
+   project to `~/DomainBot`, installs Python packages and Playwright Chromium
+   (1–3 minutes), then opens `.env` in TextEdit.
+2. Fill in `TELEGRAM_BOT_TOKEN`, `ALLOWED_USER_IDS` (your numeric Telegram ID),
+   `NIC_EMAIL`, `NIC_PASSWORD`, set `CLAIM_ENABLED=true`, save, and press Enter
+   in the terminal window.
+3. The bot is now a macOS service (starts on login, restarts if it crashes).
+   Send `/start`, then `/login` in Telegram: a Chromium window opens, logs into
+   nic.md and solves the captcha by itself.
+4. Send a name (`maximecommerce`, `some name, another`). The bot watches it and,
+   when it drops, reserves it on your account with your profile contacts and
+   nameservers — then sends you the pay link.
+
+If macOS refuses to open the `.command` ("unidentified developer"), right-click
+it → **Open** → **Open** once. Romanian step-by-step: [`README.ro.md`](README.ro.md).
+
 ## How to use it
 
 Just send it a name, e.g. `maximecommerce`. No command needed. Several at once
@@ -38,7 +56,8 @@ whole nic.md dance for you:
    The browser profile in `CLAIM_PROFILE_DIR` keeps you logged in across
    restarts, and a keep-alive job logs back in if the session ever drops.
 2. Checks the name, fills the four-step reservation wizard (imports your
-   profile contacts, ticks the terms, copies billing/technical).
+   profile contacts, ticks the terms, copies billing/technical, and writes the
+   nameservers from `NIC_NAMESERVERS` — default `ns.ihostmd.net,ns.ihostmd.com`).
 3. **Solves the last reCAPTCHA and presses «Rezervare Domeniu»**, so the domain
    is held in your name (~6 days), and sends you the **💳 Pay** link.
 4. You only pay. `/status` tells you if it's logged in; `/reserve name` runs the
@@ -218,6 +237,8 @@ is gone, redo steps 2 to 4.
 | `CAPTCHA_TIMEOUT_SECONDS` | `120` | how long to wait for a token |
 | `RESERVE_AUTO` | `true` | press «Rezervare Domeniu» itself once the captcha is solved |
 | `PROXY_URL` | empty | optional browser proxy, `http://user:pass@host:port` |
+| `NIC_NAMESERVERS` | `ns.ihostmd.net,ns.ihostmd.com` | nameservers written on wizard step 4 (max 4, comma-separated) |
+| `MAC_ALARM` | `true` | Mac only: sound + spoken name + bring Chrome forward when a name frees up |
 | `LOG_LEVEL` | `INFO` | |
 
 ## Developing
