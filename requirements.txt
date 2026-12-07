@@ -1,0 +1,5 @@
+python-telegram-bot[job-queue]==22.8
+# Browser automation for auto-login + auto-reserve (CLAIM_ENABLED).
+playwright==1.65.3
+# Used by the captcha solver when CAPTCHA_PROVIDER=2captcha|capsolver.
+httpx>=0.27

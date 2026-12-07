@@ -1,0 +1,39 @@
+[Unit]
+Description=nic.md domain checker Telegram bot
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=domainbot
+Group=domainbot
+WorkingDirectory=/opt/domainbot
+Environment=DB_PATH=/var/lib/domainbot/watch.sqlite3
+Environment=PYTHONUNBUFFERED=1
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+Environment=CLAIM_PROFILE_DIR=/var/lib/domainbot/nic-profile
+EnvironmentFile=/etc/domainbot.env
+ExecStart=/opt/domainbot/venv/bin/python -m domainbot
+Restart=always
+RestartSec=10
+# Exit code 2 = bad settings (missing or rejected token). Restarting won't fix that.
+RestartPreventExitStatus=2
+StateDirectory=domainbot
+
+# The bot only makes outbound connections; lock everything else down.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+# Chromium (auto-reserve) needs ~500 MB; watch-only sits far below this.
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target
