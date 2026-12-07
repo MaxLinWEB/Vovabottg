@@ -52,6 +52,7 @@ click dreapta → **Open** → **Open**.
 | `/list` | lista urmărită + zile până la drop |
 | `/login` | autentificare automată pe nic.md |
 | `/status` | ești logat? e pornit auto-reserve? |
+| `/debug` | diagnostic + screenshot cu browserul (pentru probleme de login) |
 | `/reserve name` | rezervă acum, pe loc |
 | `/start` / `/help` | ajutor |
 

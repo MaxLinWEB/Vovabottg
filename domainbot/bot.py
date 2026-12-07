@@ -54,6 +54,7 @@ HELP = (
     "/reserve name - reserve it now\n"
     "/status - is nic.md logged in, is auto-reserve on\n"
     "/login - log in again (automatic)\n"
+    "/debug - screenshot of the browser + why login failed\n"
     "/list - what I'm watching (with days left)\n"
     "/unwatch name - stop watching\n"
     "/watch name - same as the 👀 button"
@@ -363,6 +364,38 @@ class BotHandlers:
             + f" · captcha: {self.cfg.captcha_provider}"
         )
 
+    async def debug(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Configuration summary + a screenshot of the browser, to fix setup remotely."""
+        if self.claim is None:
+            await update.effective_message.reply_text(
+                "Claim is off (CLAIM_ENABLED=false). Set it to true and restart the bot."
+            )
+            return
+        cfg = self.cfg
+        lines = [
+            "🩺 <b>Diagnostic</b>",
+            f"NIC_EMAIL: {'set ✅' if cfg.nic_email else 'EMPTY ❌'}",
+            f"NIC_PASSWORD: {'set ✅' if cfg.nic_password else 'EMPTY ❌'}",
+            f"LOGIN_AUTO: {cfg.login_auto} · CLAIM_HEADLESS: {cfg.claim_headless}",
+            f"captcha: {cfg.captcha_provider} · auto-reserve: {cfg.reserve_auto}",
+            f"profile: <code>{html.escape(str(cfg.claim_profile_dir))}</code>",
+        ]
+        if getattr(self.claim, "last_error", None):
+            lines.append(f"last error: <code>{html.escape(self.claim.last_error)}</code>")
+        elif cfg.nic_email and cfg.nic_password:
+            lines.append("no error recorded — send /login to retry")
+        await update.effective_message.reply_text("\n".join(lines))
+        url, png = await self.claim.snapshot()
+        if png:
+            try:
+                await update.effective_message.reply_photo(
+                    png, caption=f"browser now: {url[:200]}"
+                )
+            except TelegramError as exc:
+                log.info("could not send debug screenshot: %s", exc)
+        else:
+            await update.effective_message.reply_text(f"browser: {html.escape(url)}")
+
     async def reserve(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if self.claim is None:
             await update.effective_message.reply_text("Auto-reserve isn't enabled.")
@@ -664,6 +697,7 @@ def build_app(
     app.add_handler(CommandHandler("login", h.login, filters=owner))
     app.add_handler(CommandHandler("reserve", h.reserve, filters=owner))
     app.add_handler(CommandHandler("status", h.status, filters=owner))
+    app.add_handler(CommandHandler("debug", h.debug, filters=owner))
     app.add_handler(MessageHandler(owner & filters.TEXT & ~filters.COMMAND, h.check))
     app.add_handler(CallbackQueryHandler(h.on_button, pattern=BUTTON_DATA))
     app.add_error_handler(h.on_error)

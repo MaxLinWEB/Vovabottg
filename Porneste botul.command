@@ -20,16 +20,30 @@ if [ "$SRC" != "$DEST" ]; then
 fi
 cd "$DEST"
 
-# .env: dacă lipsește sau nu are token, îl deschidem ca să fie completat o singură dată.
+# .env: dacă lipsește sau e gol, dar în folderul sursă există unul completat, îl folosim pe acela.
 if [ ! -f .env ]; then cp .env.example .env; fi
-if ! grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env; then
-  echo "📝 Completează în .env: TELEGRAM_BOT_TOKEN, ALLOWED_USER_IDS, NIC_EMAIL, NIC_PASSWORD."
-  echo "   (CLAIM_ENABLED=true ca să pornească browserul și să rezerve automat.)"
+if [ "$SRC" != "$DEST" ] && [ -f "$SRC/.env" ]; then
+  if ! grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env && grep -qE '^TELEGRAM_BOT_TOKEN=.+' "$SRC/.env"; then
+    cp "$SRC/.env" .env
+    echo "🔁 Am preluat .env completat din folderul din care ai dat dublu-click."
+  fi
+fi
+
+# Verifică ce lipsește și deschide .env o singură dată, până e completat.
+missing=""
+grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env || missing="TELEGRAM_BOT_TOKEN"
+grep -qE '^NIC_EMAIL=.+' .env || missing="$missing NIC_EMAIL"
+grep -qE '^NIC_PASSWORD=.+' .env || missing="$missing NIC_PASSWORD"
+if [ -n "$missing" ]; then
+  echo "📝 Lipsește din .env: $missing"
+  echo "   Completează și salvează (CLAIM_ENABLED=true ca să pornească browserul)."
   open -e .env
   while :; do
     read -p "Apasă Enter după ce ai salvat .env... " _
-    grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env && break
-    echo "TELEGRAM_BOT_TOKEN încă e gol — salvează fișierul și apasă Enter din nou."
+    grep -qE '^TELEGRAM_BOT_TOKEN=.+' .env || { echo "TELEGRAM_BOT_TOKEN încă e gol."; continue; }
+    grep -qE '^NIC_EMAIL=.+' .env || { echo "NIC_EMAIL încă e gol (sau pune CLAIM_ENABLED=false)."; continue; }
+    grep -qE '^NIC_PASSWORD=.+' .env || { echo "NIC_PASSWORD încă e gol."; continue; }
+    break
   done
 fi
 

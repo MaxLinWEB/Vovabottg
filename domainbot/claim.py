@@ -113,6 +113,7 @@ class ClaimWorker:
         self._pw = None
         self._ctx: BrowserContext | None = None
         self._page: Page | None = None
+        self.last_error: str | None = None
 
     # -- lifecycle --------------------------------------------------------
 
@@ -242,18 +243,38 @@ class ClaimWorker:
         async with self._lock:
             try:
                 if await self._login():
+                    self.last_error = None
                     return True
             except (PWTimeout, PWError) as exc:
+                self.last_error = f"{type(exc).__name__}: {exc}".splitlines()[0]
                 log.warning("claim: auto-login failed: %s", exc)
+            except Exception as exc:  # noqa: BLE001 - report it instead of hiding
+                self.last_error = f"{type(exc).__name__}: {exc}".splitlines()[0]
+                log.exception("claim: auto-login crashed")
             page = await self._goto(LOGIN)
             await self._bring_front(page)
             return False
+
+    async def snapshot(self) -> tuple[str, bytes | None]:
+        """Current page URL plus a PNG screenshot, for /debug. Never raises."""
+        async with self._lock:
+            pages = await self._open_pages()
+            if not pages:
+                return "no browser window is open", None
+            page = pages[0]
+            self._page = page
+            try:
+                png = await page.screenshot(type="png")
+            except PWError:
+                png = None
+            return page.url or "", png
 
     async def _login(self) -> bool:
         page = await self._goto(MY_DOMAINS)
         if await self._logged_in_on(page):
             return True
         if not (self.email and self.password):
+            self.last_error = "NIC_EMAIL / NIC_PASSWORD is empty in .env"
             log.info("claim: no credentials set; login needs a human")
             return False
 
@@ -262,6 +283,7 @@ class ClaimWorker:
         await page.fill('input[name="login_password"]', self.password)
 
         if not await self._solve_captcha(page):
+            self.last_error = "login captcha wasn't solved automatically"
             log.warning("claim: login captcha not solved; asking for a human")
             await self._bring_front(page)
             return False
