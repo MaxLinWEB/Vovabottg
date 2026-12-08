@@ -1,5 +1,7 @@
 # Drop Hunter MD — bot Telegram pentru domenii `.md`
 
+> **Ghid complet (flow, setări, modificări, troubleshooting): [`vovainstructions.md`](vovainstructions.md).**
+
 Bot privat care urmărește domenii `.md` pe `whois.nic.md` și, când un nume devine
 liber, îl rezervă automat pe contul tău nic.md — apoi te anunță pe Telegram cu
 link de plată. Tu doar plătești în cele ~6 zile de rezervare.
