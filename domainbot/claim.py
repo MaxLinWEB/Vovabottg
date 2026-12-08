@@ -20,6 +20,7 @@ import asyncio
 import os
 import enum
 import logging
+import socket
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +40,7 @@ BASE = "https://nic.md"
 MY_DOMAINS = f"{BASE}/ro/my-domains/"
 LOGIN = f"{BASE}/ro/login2/"
 DOMAIN_CHECK = f"{BASE}/ro/domain/"
+SETTINGS = f"{BASE}/ro/settings/"
 
 RESERVE_TEXT = "Rezervare Domeniu"
 ACCEPT_IDS = ("accept_terms", "accept_terms2", "accept_protect_data")
@@ -68,6 +70,14 @@ Object.defineProperty(navigator, 'languages', { get: () => ['ro-RO', 'ro', 'en-U
 Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
 window.chrome = window.chrome || { runtime: {} };
 """
+
+
+def _resolve(host: str) -> str | None:
+    """IPv4 of a nameserver host, or None if it doesn't resolve."""
+    try:
+        return socket.gethostbyname(host)
+    except OSError:
+        return None
 
 
 class PrepareStatus(str, enum.Enum):
@@ -114,6 +124,9 @@ class ClaimWorker:
         self._ctx: BrowserContext | None = None
         self._page: Page | None = None
         self.last_error: str | None = None
+        # The account's IDNP/IDNO, read once from Setări Cont. nic.md's own
+        # "Import din cont" does not copy it into the registration wizard.
+        self._fiscal_code: str | None = None
 
     # -- lifecycle --------------------------------------------------------
 
@@ -341,11 +354,46 @@ class ClaimWorker:
                 log.exception("claim: failed preparing %s.md", domain)
                 return PrepareOutcome(domain, PrepareStatus.ERROR, type(exc).__name__)
 
+    async def _load_fiscal_code(self) -> str | None:
+        """Read the account's Cod fiscal (IDNP/IDNO) from Setări Cont."""
+        if self._fiscal_code:
+            return self._fiscal_code
+        try:
+            page = await self._goto(SETTINGS)
+            value = (await page.input_value('input[name="fiscal_code"]')).strip()
+            if value:
+                self._fiscal_code = value
+                log.info("claim: fiscal code loaded from the account profile")
+        except (PWTimeout, PWError):
+            log.info("claim: couldn't read the fiscal code from Setări Cont")
+        return self._fiscal_code
+
+    async def _fill_fiscal(self, page: Page, fiscal: str | None) -> None:
+        """Fill the company IDNO / fiscal code that Import din cont leaves empty."""
+        if not fiscal:
+            return
+        for field in ("org_idno", "bill_idno"):
+            loc = page.locator(f'input[name="{field}"]').first
+            try:
+                if (
+                    await loc.count()
+                    and await loc.is_visible()
+                    and not (await loc.input_value()).strip()
+                ):
+                    await loc.fill(fiscal, timeout=3_000)
+                    await loc.dispatch_event("input")
+                    await loc.dispatch_event("change")
+                    log.info("claim: filled %s", field)
+            except PWError:
+                log.info("claim: couldn't fill %s", field)
+
     async def _prepare(self, domain: str) -> PrepareOutcome:
         page = await self._goto(MY_DOMAINS)
         if not await self._logged_in_on(page):
             if not await self._login():
                 return PrepareOutcome(domain, PrepareStatus.NEEDS_LOGIN)
+
+        fiscal = await self._load_fiscal_code()
 
         page = await self._goto(DOMAIN_CHECK)
         await page.fill("input[name=domain_name]", domain)
@@ -360,19 +408,23 @@ class ClaimWorker:
 
         # Step 1 (registrant): copy the account's profile contacts, accept terms.
         await self._import(page, IMPORT_PROFILE)
+        await self._fill_fiscal(page, fiscal)
         for cid in ACCEPT_IDS:
             await self._tick(page, cid)
 
         # Steps 2 and 3 (billing, technical): copy the registrant contacts so
         # their required fields aren't left empty and blocking the wizard.
-        await self._open_step(page, STEP_BILLING)
+        # Advance with the wizard's own "Următorul pas" button: it validates the
+        # current step, which plain tab links (#w3-3 / #w3-2 / #w3-4) don't.
+        if not await self._next_step(page):
+            await self._open_step(page, STEP_BILLING)
         await self._import(page, IMPORT_ADMIN_BILLING)
-        await self._open_step(page, STEP_TECHNICAL)
+        await self._fill_fiscal(page, fiscal)
+        if not await self._next_step(page):
+            await self._open_step(page, STEP_TECHNICAL)
         await self._import(page, IMPORT_ADMIN_TECHNICAL)
-
-        # Step 4 (nameservers): left on nic.md's default. Holds the captcha and
-        # the "Rezervare Domeniu" button.
-        await self._open_step(page, STEP_NAMESERVERS)
+        if not await self._next_step(page):
+            await self._open_step(page, STEP_NAMESERVERS)
         await self._fill_nameservers(page)
         await self._bring_front(page)
 
@@ -476,6 +528,20 @@ class ClaimWorker:
 
     # -- wizard helpers ---------------------------------------------------
 
+    async def _next_step(self, page: Page) -> bool:
+        """Press the wizard's "Următorul pas" (it validates the step first)."""
+        btn = page.locator(
+            'a:has-text("Următorul pas"), button:has-text("Următorul pas")'
+        ).first
+        try:
+            if await btn.count() and await btn.is_visible():
+                await btn.click(timeout=6_000)
+                await page.wait_for_timeout(1_000)
+                return True
+        except PWError as exc:
+            log.info("claim: couldn't press Următorul pas (%s)", exc)
+        return False
+
     async def _open_step(self, page: Page, anchor: str) -> None:
         try:
             await page.locator(f'a[href="{anchor}"]').first.click(timeout=5_000)
@@ -507,6 +573,17 @@ class ClaimWorker:
                     log.info("claim: no nameserver field ns%d on the page", i)
             except PWError:
                 log.info("claim: couldn't fill ns%d_host", i)
+            # nic.md also has a required nsX_ip field; resolve the hostname.
+            ip = _resolve(host)
+            if ip:
+                ip_field = page.locator(f'[name="ns{i}_ip"]').first
+                try:
+                    if await ip_field.count() and not (await ip_field.input_value()).strip():
+                        await ip_field.fill(ip, timeout=3_000)
+                        await ip_field.dispatch_event("input")
+                        await ip_field.dispatch_event("change")
+                except PWError:
+                    log.info("claim: couldn't fill ns%d_ip", i)
         log.info("claim: nameservers set: %s", ", ".join(hosts))
         await page.wait_for_timeout(300)
 
