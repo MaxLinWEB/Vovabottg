@@ -4,6 +4,7 @@ No account and no login: the registry answers anyone, so nothing here can be
 signed out. Replies seen from whois.nic.md:
 
     taken    'Domain state:   OK' ... 'Expires on:     2027-05-02'
+    expired  'Domain state:   RedemptionPeriod' ... 'Expired on:  2026-11-08'
     free     'No entries found [ No match for ]'
     invalid  'Not valid domain name'
 """
@@ -21,7 +22,8 @@ log = logging.getLogger(__name__)
 MAX_REPLY_BYTES = 64 * 1024
 
 _STATE = re.compile(r"^Domain state:\s*(.+?)\s*$", re.MULTILINE)
-_EXPIRES = re.compile(r"^Expires on:\s*(\S+)", re.MULTILINE)
+# "Expires on:" for active names, "Expired on:" once the registry marks them expired.
+_EXPIRES = re.compile(r"^Expire[sd] on:\s*(\S+)", re.MULTILINE)
 
 
 class Status(str, enum.Enum):

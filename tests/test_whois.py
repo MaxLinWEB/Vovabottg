@@ -19,6 +19,20 @@ Expires on:     2027-05-02
 NameServer:     ns1.google.com
 NameServer:     ns2.google.com
 """
+EXPIRED = """% © NIC.MD
+% Whois Server  v3.0.1
+% Website       https://nic.md/en/whois/
+
+Domain  name:   usefs.md
+Domain state:   RedemptionPeriod
+Registrant:     Universitatea de Stat din Moldova
+
+Registered on:  2006-11-08
+Expired on:     2026-11-08
+
+NameServer:     ns1.host.md
+NameServer:     ns2.host.md
+"""
 FREE = """% © NIC.MD
 % Whois Server  v3.0.1
 % Website       https://nic.md/en/whois/
@@ -34,6 +48,13 @@ class ParseTest(unittest.TestCase):
     def test_taken(self):
         r = parse("google", TAKEN)
         self.assertEqual((r.status, r.state, r.expires), (Status.TAKEN, "OK", "2027-05-02"))
+
+    def test_expired_uses_expired_on_date(self):
+        r = parse("usefs", EXPIRED)
+        self.assertEqual(
+            (r.status, r.state, r.expires),
+            (Status.TAKEN, "RedemptionPeriod", "2026-11-08"),
+        )
 
     def test_free(self):
         self.assertIs(parse("xq7z", FREE).status, Status.FREE)
