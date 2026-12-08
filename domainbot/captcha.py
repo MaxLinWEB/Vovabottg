@@ -139,12 +139,30 @@ class CaptchaSolver:
 
     async def _solve_auto(self, page, sitekey: str) -> bool:
         # Click the "I'm not a robot" checkbox inside the anchor iframe, if any.
+        # nic.md uses reCAPTCHA *Enterprise*, whose iframe is
+        # recaptcha/enterprise/anchor (not recaptcha/api2/anchor); match both.
         try:
-            anchor = page.frame_locator('iframe[src*="recaptcha/api2/anchor"]')
+            anchor = page.frame_locator('iframe[src*="recaptcha"][src*="anchor"]')
             box = anchor.locator("#recaptcha-anchor")
+            try:
+                await box.wait_for(state="visible", timeout=10_000)
+            except Exception:  # noqa: BLE001 - widget may need a moment or not exist
+                pass
             if await box.count():
-                await box.click(timeout=4_000)
+                await box.scroll_into_view_if_needed(timeout=3_000)
+                await box.click(timeout=5_000)
                 log.info("captcha: clicked the reCAPTCHA checkbox")
+                await page.wait_for_timeout(2_000)
+                checked = await box.get_attribute("aria-checked")
+                log.info("captcha: checkbox aria-checked=%s", checked)
+                if checked != "true":
+                    # A second click often clears a transient "try again" state.
+                    try:
+                        await box.click(timeout=3_000)
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                log.info("captcha: no checkbox found in the anchor iframe")
         except Exception as exc:  # noqa: BLE001
             log.info("captcha: no checkbox to click (%s)", exc)
 
